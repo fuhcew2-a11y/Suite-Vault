@@ -30,6 +30,8 @@ button{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--bo
 <p class="note">Vault must live on the same site as the apps to read their data. Individual Backup buttons in each app remain your fallback.</p></section>
 <section class="card">
 <p><button class="primary" onclick="exportAll()">Backup All Apps (One JSON)</button></p>
+<p><button onclick="shareAll()">Share Backup to Agents</button></p>
+<p><button onclick="copyStatus()">Copy Status for Agents</button></p>
 <p><button onclick="document.getElementById('restoreFile').click()">Restore From Vault JSON</button></p>
 <input type="file" id="restoreFile" accept=".json,application/json" class="hidden" onchange="importAll(event)"/>
 <p class="note">Restore validates every app first and shows counts before overwriting. Invalid files change nothing.</p>
@@ -52,13 +54,23 @@ function render(){
 }
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
-function exportAll(){
-  const data={};let found=0;
+function exportAll(){const b=buildBackup();
+  if(!b.found){alert('No app data found on this site — nothing exported. Open Vault from the same site as your apps.');return;}
+  download('suite-vault-backup-'+new Date().toISOString().slice(0,10)+'.json',b.text);}
+function buildBackup(){const data={};let found=0;
   APPS.forEach(app=>{const v=readKey(app.key);data[app.key]=(v===undefined?null:v);if(v!=null&&app.count(v))found++;});
-  if(!found){alert('No app data found on this site — nothing exported. Open Vault from the same site as your apps.');return;}
-  download('suite-vault-backup-'+new Date().toISOString().slice(0,10)+'.json',
-    JSON.stringify({app:'suite-vault',schemaVersion:1,exportedAt:new Date().toISOString(),data},null,2));
-}
+  return{found,text:JSON.stringify({app:'suite-vault',schemaVersion:1,exportedAt:new Date().toISOString(),data},null,2)};}
+async function shareAll(){const b=buildBackup();
+  if(!b.found){alert('No app data found on this site — nothing shared.');return;}
+  const name='suite-vault-backup-'+new Date().toISOString().slice(0,10)+'.json';
+  const file=new File([b.text],name,{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'Suite Vault Backup'});return;}catch(e){if(e.name==='AbortError')return;}}
+  download(name,b.text);alert('Share unavailable — backup downloaded instead.');}
+function copyStatus(){const lines=['Suite Vault Status — '+new Date().toISOString().slice(0,10)];
+  APPS.forEach(app=>{const v=readKey(app.key);const c=v==null?null:app.count(v);
+    lines.push(app.name+': '+(c||(v===undefined?'corrupt':'not found')));});
+  const text=lines.join('\n');
+  if(navigator.clipboard)navigator.clipboard.writeText(text).then(()=>alert('Status copied — paste it to your agents.'));else alert(text);}
 function importAll(ev){
   const f=ev.target.files[0];ev.target.value='';if(!f)return;
   f.text().then(t=>{
